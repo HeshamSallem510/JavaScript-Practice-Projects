@@ -1,0 +1,769 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Task Manager — IndexedDB (One Page)</title>
+
+    <style>
+      /* Global / Base */
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        font-family:
+          system-ui,
+          -apple-system,
+          Segoe UI,
+          Roboto,
+          Arial,
+          sans-serif;
+        background: #0b1020;
+        color: #e9eefc;
+      }
+
+      /* Layout containers*/
+      .app {
+        max-width: 1100px;
+        margin: 0 auto;
+      }
+      .card {
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 18px;
+        padding: 16px;
+      }
+      h1 {
+        font-size: 18px;
+        margin: 0;
+      }
+      .muted {
+        opacity: 0.75;
+      }
+
+      /* Top area (title + stats/buttons) */
+      .topbar {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 12px;
+      }
+
+      /* Shared row layout (buttons + inputs) */
+      .row {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+
+      /* 2-column layout: left form | right list */
+      .grid {
+        display: grid;
+        grid-template-columns: 0.95fr 1.15fr;
+        gap: 12px;
+      }
+      @media (max-width: 900px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      /* Form controls */
+      input,
+      textarea {
+        width: 100%;
+        background: rgba(0, 0, 0, 0.25);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        color: #e9eefc;
+        border-radius: 12px;
+        padding: 10px 12px;
+        outline: none;
+      }
+      textarea {
+        min-height: 92px;
+        resize: vertical;
+      }
+      label {
+        font-size: 12px;
+        opacity: 0.85;
+        display: block;
+        margin: 10px 0 6px;
+      }
+
+      /* Buttons */
+      button {
+        border: 0;
+        border-radius: 12px;
+        padding: 10px 14px;
+        cursor: pointer;
+        background: #4f7cff;
+        color: white;
+        font-weight: 800;
+      }
+      button.secondary {
+        background: rgba(255, 255, 255, 0.12);
+      }
+      button.danger {
+        background: #ff4f6d;
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+      }
+
+      /* Pills (small badges) */
+      .pill {
+        display: inline-block;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        background: rgba(255, 255, 255, 0.1);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        opacity: 0.9;
+      }
+
+      /* Filters */
+      .filters button {
+        padding: 8px 12px;
+        font-size: 13px;
+      }
+      .filters button.active {
+        outline: 2px solid rgba(79, 124, 255, 0.65);
+      }
+
+      /* Loading spinner + status */
+      .status {
+        display: none;
+        gap: 10px;
+        align-items: center;
+        margin-top: 10px;
+      }
+      .spinner {
+        width: 16px;
+        height: 16px;
+        border-radius: 999px;
+        border: 2px solid rgba(255, 255, 255, 0.25);
+        border-top-color: white;
+        animation: spin 0.85s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      /* Error box */
+      .error {
+        display: none;
+        margin-top: 10px;
+        padding: 10px 12px;
+        border-radius: 14px;
+        border: 1px solid rgba(255, 79, 109, 0.45);
+        background: rgba(255, 79, 109, 0.12);
+        line-height: 1.4;
+      }
+
+      /* Tasks list + cards */
+      .list {
+        display: grid;
+        gap: 10px;
+        margin-top: 10px;
+      }
+      .empty {
+        padding: 14px;
+        opacity: 0.8;
+        border-radius: 14px;
+        border: 1px dashed rgba(255, 255, 255, 0.18);
+      }
+
+      /* Each task card */
+      .task {
+        border-radius: 16px;
+        padding: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 10px;
+        align-items: start;
+      }
+
+      /* Status color: Pending = yellow */
+      .task.pending {
+        background: rgba(255, 214, 79, 0.14);
+        border-color: rgba(255, 214, 79, 0.3);
+      }
+
+      /* Status color: Done = green */
+      .task.done {
+        background: rgba(79, 255, 154, 0.12);
+        border-color: rgba(79, 255, 154, 0.28);
+      }
+
+      .task h3 {
+        margin: 0 0 6px;
+        font-size: 15px;
+        font-weight: 950;
+        letter-spacing: 0.2px;
+      }
+
+      .task p {
+        margin: 0;
+        opacity: 0.85;
+        line-height: 1.45;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      /* Small info row (id, status, date) */
+      .meta {
+        margin-top: 8px;
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+
+      /* Card action buttons */
+      .actions {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .actions button {
+        padding: 8px 10px;
+        font-size: 13px;
+        white-space: nowrap;
+      }
+
+      /* Toast popup (bottom-right) */
+      .toast {
+        position: fixed;
+        right: 18px;
+        bottom: 18px;
+        background: rgba(0, 0, 0, 0.55);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        backdrop-filter: blur(10px);
+        padding: 12px 14px;
+        border-radius: 14px;
+        display: none;
+        max-width: 380px;
+        line-height: 1.35;
+      }
+    </style>
+  </head>
+
+  <body>
+    <div class="app">
+      <div class="card">
+        <div class="topbar">
+          <div>
+            <h1>Task Manager (IndexedDB)</h1>
+            <div class="muted">
+              One page • Modern UI • Persisted locally (refresh-safe)
+            </div>
+          </div>
+
+          <div class="row">
+            <span class="pill" id="stats">Total: 0 • Pending: 0 • Done: 0</span>
+            <button class="secondary" id="btnSeed">Seed</button>
+            <button class="secondary" id="btnClearAll">Clear All</button>
+          </div>
+        </div>
+
+        <div
+          class="row"
+          style="justify-content: space-between; margin-bottom: 10px"
+        >
+          <!-- Filters -->
+          <div class="row filters" id="filters">
+            <button class="secondary active" data-filter="all">All</button>
+            <button class="secondary" data-filter="pending">Pending</button>
+            <button class="secondary" data-filter="done">Done</button>
+          </div>
+
+          <!-- Search -->
+          <div class="row" style="min-width: 280px">
+            <input id="search" placeholder="Search title/description…" />
+          </div>
+        </div>
+
+        <!-- Loading indicator -->
+        <div class="status muted" id="loading">
+          <div class="spinner"></div>
+          <div>Loading…</div>
+        </div>
+
+        <!-- Error container -->
+        <div class="error" id="error"></div>
+
+        <div class="grid" style="margin-top: 12px">
+          <!-- LEFT: Add Task form -->
+          <section class="card" style="padding: 14px">
+            <strong>Add New Task</strong>
+            <div class="muted" style="margin-top: 6px">
+              Pending tasks are <span class="pill">Yellow</span>. Mark done to
+              turn <span class="pill">Green</span>.
+            </div>
+
+            <label for="title">Title (required)</label>
+            <input
+              id="title"
+              maxlength="80"
+              placeholder="e.g., Record DOM lesson video"
+            />
+
+            <label for="desc">Description (optional, max 300)</label>
+            <textarea
+              id="desc"
+              maxlength="300"
+              placeholder="Details…"
+            ></textarea>
+
+            <div
+              class="row"
+              style="justify-content: flex-end; margin-top: 12px"
+            >
+              <button class="secondary" id="btnReset">Reset</button>
+              <button id="btnAdd">Add Task</button>
+            </div>
+
+            <div class="muted" style="margin-top: 10px">
+              Tip: Press <span class="pill">Ctrl</span> +
+              <span class="pill">Enter</span> to add quickly.
+            </div>
+          </section>
+
+          <!-- RIGHT: Tasks list -->
+          <section>
+            <div class="row" style="justify-content: space-between">
+              <div class="row">
+                <strong>Tasks</strong>
+                <span class="muted" id="shown"></span>
+              </div>
+            </div>
+
+            <div class="list" id="list"></div>
+            <div class="empty" id="empty">
+              No tasks match your filter/search.
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast popup -->
+    <div class="toast" id="toast"></div>
+
+    <script>
+      const UI = {
+        //Buttons
+        btnSeed: document.getElementById("btnSeed"),
+        btnClearAll: document.getElementById("btnClearAll"),
+        btnAdd: document.getElementById("btnAdd"),
+        btnReset: document.getElementById("btnReset"),
+        btnAll: document.querySelector('[data-filter="all"]'),
+        btnPending: document.querySelector('[data-filter="pending"]'),
+        btnDone: document.querySelector('[data-filter="done"]'),
+
+        //Count indicators
+        spanStats: document.getElementById("stats"),
+        spanShown: document.getElementById("shown"),
+
+        //Textareas
+        inputTitle: document.getElementById("title"),
+        inputDesc: document.getElementById("desc"),
+        inputSearch: document.getElementById("search"),
+
+        //Error, load, and toast containers
+        divError: document.getElementById("error"),
+        divEmpty: document.getElementById("empty"),
+        divToast: document.getElementById("toast"),
+
+        //List
+        list: document.getElementById("list"),
+      };
+
+      let db;
+      let request = indexedDB.open("tasksDb", 1);
+
+      let filterButton = UI.btnAll;
+
+      function showToast(message) {
+        UI.divToast.textContent = `✅${message}`;
+        UI.divToast.style.display = "block";
+        setTimeout(() => {
+          UI.divToast.style.display = "none";
+        }, 3000);
+      }
+
+      function keepCount() {
+        let tasks = [...UI.list.children];
+
+        const totalShown = tasks.filter(
+          (task) => task.style.display !== "none",
+        ).length;
+        UI.spanShown.textContent = `${totalShown} shown`;
+
+        const total = tasks.length;
+        const pending = tasks.filter(
+          (task) => task.dataset.status === "pending",
+        ).length;
+        const done = tasks.filter(
+          (task) => task.dataset.status === "done",
+        ).length;
+        UI.spanStats.textContent = `Total: ${total} • Pending: ${pending} • Done: ${done}`;
+
+        if (tasks.length === 0 || totalShown === 0) {
+          UI.divEmpty.textContent = "No tasks match your filter/search.";
+          UI.divEmpty.style.display = "block";
+        } else UI.divEmpty.style.display = "none";
+      }
+
+      function filterTasks() {
+        const tasks = [...UI.list.children];
+        const filter = filterButton.dataset.filter;
+
+        tasks.forEach((task) => {
+          const h3 = task.querySelector("h3");
+          const p = task.querySelector("p");
+
+          const search = UI.inputSearch.value.toLowerCase().trim();
+
+          if (
+            (filter === "all" || task.dataset.status === filter) &&
+            (h3.textContent.toLowerCase().includes(search) ||
+              p.textContent.toLowerCase().includes(search))
+          ) {
+            task.style.display = "";
+          } else {
+            task.style.display = "none";
+          }
+        });
+        keepCount();
+      }
+
+      function createTaskVisuallyOnly(title, content, status, date, result) {
+        const div = document.createElement("div");
+        const leftdiv = document.createElement("div");
+        const rightdiv = document.createElement("div");
+        const buttonAction = document.createElement("button");
+        const buttonDelete = document.createElement("button");
+        const h3 = document.createElement("h3");
+        const pContent = document.createElement("p");
+        const divInfoRow = document.createElement("div");
+        const idSpan = document.createElement("span");
+        const statusSpan = document.createElement("span");
+        const dateSpan = document.createElement("span");
+
+        buttonAction.dataset.action = "complete";
+        buttonDelete.dataset.action = "delete";
+        statusSpan.dataset.identifier = "statusSpan";
+
+        div.dataset.id = result;
+
+        buttonAction.textContent = "Mark Done ✅";
+        buttonDelete.textContent = "Delete 🗑️";
+        h3.textContent = title;
+        pContent.textContent = content === "" ? "—" : content;
+        idSpan.textContent = result;
+        statusSpan.textContent = status;
+        dateSpan.textContent = `Created: ${date}`;
+
+        div.classList.add("task");
+        if (status === "pending") {
+          div.dataset.status = "pending";
+          div.classList.add("pending");
+        } else {
+          div.dataset.status = "done";
+          div.classList.add("done");
+        }
+
+        rightdiv.classList.add("actions");
+        buttonAction.classList.add("secondary");
+        buttonDelete.classList.add("danger");
+
+        divInfoRow.classList.add("meta");
+        idSpan.classList.add("pill");
+        statusSpan.classList.add("pill");
+        dateSpan.classList.add("pill");
+
+        rightdiv.append(buttonAction);
+        rightdiv.append(buttonDelete);
+
+        divInfoRow.append(idSpan);
+        divInfoRow.append(statusSpan);
+        divInfoRow.append(dateSpan);
+
+        leftdiv.append(h3);
+        leftdiv.append(pContent);
+        leftdiv.append(divInfoRow);
+
+        div.append(leftdiv);
+        div.append(rightdiv);
+
+        UI.list.prepend(div);
+        filterButton.click();
+      }
+
+      function createTask(title, content, status, date, onSuccess) {
+        addTaskIndexedDb(title, content, status, date, (result) => {
+          createTaskVisuallyOnly(title, content, status, date, result);
+          if (typeof onSuccess === "function") {
+            onSuccess();
+          }
+        });
+      }
+
+      function addTaskIndexedDb(title, content, status, date, onSuccess) {
+        let tx = db.transaction("tasks", "readwrite");
+        let store = tx.objectStore("tasks");
+
+        let indexedResult = store.add({
+          title: title,
+          content: content,
+          status: status.toLowerCase(),
+          date: date,
+        });
+
+        indexedResult.onsuccess = (e) => {
+          let enteredId = e.target.result;
+          onSuccess(enteredId);
+        };
+
+        indexedResult.onerror = () => {
+          console.log("Error adding task");
+        };
+      }
+
+      function updateTaskStatus(id, status, onSuccess) {
+        let tx = db.transaction("tasks", "readwrite");
+        let store = tx.objectStore("tasks");
+
+        let indexedResult = store.get(Number(id));
+
+        indexedResult.onsuccess = () => {
+          let task = indexedResult.result;
+          task.status = status;
+          let updateRequest = store.put(task);
+
+          updateRequest.onsuccess = () => {
+            onSuccess();
+          };
+
+          updateRequest.onerror = () => {
+            console.log("Update failed");
+          };
+        };
+      }
+
+      function deleteTaskIndexedDb(id, onSuccess) {
+        let tx = db.transaction("tasks", "readwrite");
+        let store = tx.objectStore("tasks");
+
+        let indexedResult = store.delete(Number(id));
+
+        indexedResult.onsuccess = () => {
+          onSuccess();
+        };
+
+        indexedResult.onerror = () => {
+          console.log("Delete failed");
+        };
+      }
+
+      function deleteAllTasksIndexedDb(onSuccess) {
+        let tx = db.transaction("tasks", "readwrite");
+        let store = tx.objectStore("tasks");
+
+        let indexedResult = store.clear();
+
+        indexedResult.onsuccess = () => {
+          onSuccess();
+        };
+
+        indexedResult.onerror = () => {
+          console.log("Delete failed");
+        };
+      }
+
+      request.onupgradeneeded = function (e) {
+        db = e.target.result;
+        db.createObjectStore("tasks", { keyPath: "id", autoIncrement: true });
+        keepCount();
+      };
+
+      request.onsuccess = function (e) {
+        db = e.target.result;
+
+        let tx = db.transaction("tasks", "readonly");
+        let store = tx.objectStore("tasks");
+
+        let indexedResult = store.getAll();
+
+        indexedResult.onsuccess = () => {
+          let tasks = indexedResult.result;
+
+          tasks.forEach((task) => {
+            createTaskVisuallyOnly(
+              task.title,
+              task.content,
+              task.status,
+              task.date,
+              task.id,
+            );
+          });
+
+          keepCount();
+        };
+
+        indexedResult.onerror = () => {
+          console.log("Error loading records");
+        };
+      };
+
+      request.onerror = function (e) {
+        console.log("❌ Error opening DB: " + e.target.error, "error");
+      };
+
+      UI.list.addEventListener("click", (e) => {
+        if (e.target.matches("[data-action='complete']")) {
+          const button = e.target;
+          const task = e.target.closest("[data-status]");
+          if (task) {
+            const statusSpan = task.querySelector(
+              "[data-identifier='statusSpan']",
+            );
+            if (task.dataset.status === "pending") {
+              updateTaskStatus(task.dataset.id, "done", () => {
+                task.dataset.status = "done";
+                task.classList.remove("pending");
+                task.classList.add("done");
+                statusSpan.textContent = "Done";
+                button.textContent = "Mark Pending ↩️";
+                filterTasks();
+                showToast("Marked as done.");
+              });
+            } else {
+              updateTaskStatus(task.dataset.id, "pending", () => {
+                task.dataset.status = "pending";
+                task.classList.remove("done");
+                task.classList.add("pending");
+                statusSpan.textContent = "Pending";
+                button.textContent = "Mark Done ✅";
+                filterTasks();
+                showToast("Marked as pending.");
+              });
+            }
+          }
+        } else if (e.target.matches("[data-action='delete']")) {
+          const task = e.target.closest("[data-status]");
+          if (task) {
+            const h3 = task.querySelector("h3");
+            let clear = confirm(`Delete this task? "${h3.textContent}"`);
+            if (clear) {
+              deleteTaskIndexedDb(task.dataset.id, () => {
+                task.remove();
+                keepCount();
+                showToast("Task deleted");
+              });
+            }
+          }
+        }
+      });
+
+      UI.btnSeed.addEventListener("click", (e) => {
+        UI.btnSeed.style.cursor = "not-allowed";
+        UI.btnSeed.disabled = true;
+        createTask(
+          "Record lesson: Event Delegation",
+          "Add examples with bubbling and delegation.",
+          "pending",
+          new Date().toLocaleString(),
+          () => {
+            createTask(
+              "Build IndexedDB Task Project",
+              "CRUD + search + filters + modern cards.",
+              "pending",
+              new Date().toLocaleString(),
+              () => {
+                createTask(
+                  "Prepare quiz questions",
+                  "Mix MCQ and true/false for DOM lessons.",
+                  "pending",
+                  new Date().toLocaleString(),
+                  () => {
+                    setTimeout(() => {
+                      UI.btnSeed.style.cursor = "pointer";
+                      UI.btnSeed.disabled = false;
+                    }, 100);
+                    showToast("Seeded sample tasks");
+                  },
+                );
+              },
+            );
+          },
+        );
+      });
+
+      UI.btnClearAll.addEventListener("click", (e) => {
+        let clear = confirm("Clear ALL tasks? This cannot be undone.");
+        if (clear) {
+          deleteAllTasksIndexedDb(() => {
+            UI.list.innerHTML = "";
+            keepCount();
+          });
+        }
+      });
+
+      UI.inputSearch.addEventListener("input", (e) => {
+        filterTasks();
+      });
+
+      [UI.btnAll, UI.btnPending, UI.btnDone].forEach((btn) => {
+        btn.addEventListener("click", function () {
+          [UI.btnAll, UI.btnPending, UI.btnDone].forEach((b) =>
+            b.classList.remove("active"),
+          );
+
+          this.classList.add("active");
+          filterButton = this;
+          filterTasks();
+        });
+      });
+
+      UI.btnReset.addEventListener("click", (e) => {
+        UI.inputTitle.value = "";
+        UI.inputDesc.value = "";
+      });
+
+      UI.btnAdd.addEventListener("click", (e) => {
+        if (UI.inputTitle.value.trim() === "") {
+          UI.divError.textContent = "❌ Title is required";
+          UI.divError.style.display = "block";
+          return;
+        }
+        const title = UI.inputTitle.value.trim();
+        const desc = UI.inputDesc.value.trim();
+        createTask(title, desc, "pending", new Date().toLocaleString(), () => {
+          UI.inputTitle.value = "";
+          UI.inputDesc.value = "";
+          UI.divError.textContent = "";
+          UI.divError.style.display = "none";
+          showToast("Task added");
+        });
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if (e.ctrlKey && e.key === "Enter") UI.btnAdd.click();
+      });
+    </script>
+  </body>
+</html>
